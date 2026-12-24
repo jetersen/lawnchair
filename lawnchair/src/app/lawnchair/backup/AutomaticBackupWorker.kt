@@ -25,11 +25,13 @@ class AutomaticBackupWorker(context: Context, parameters: WorkerParameters) : Co
 
     private suspend fun export(): Result {
         val settings = AutomaticBackupSettings(applicationContext)
-        val (revision, tree, enabled) = settings.snapshot()
+        val (revision, tree, enabled, automationEnabled) = settings.snapshot()
         if (tree == null) return Result.success()
         val expectedTree = inputData.getString("expected_tree")
         if (expectedTree != null && expectedTree != tree.toString()) return Result.success()
-        if (!enabled && !inputData.getBoolean("manual", false)) return Result.success()
+        val external = inputData.getBoolean("external", false)
+        if (external && !automationEnabled) return Result.success()
+        if (!enabled && !external && !inputData.getBoolean("manual", false)) return Result.success()
         val resolver = applicationContext.contentResolver
         var pending: Uri? = null
         var stagingFile: File? = null

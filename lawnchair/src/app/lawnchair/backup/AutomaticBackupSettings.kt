@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit
 /** Device-local settings deliberately excluded from launcher exports (URI grants are not portable). */
 internal class AutomaticBackupSettings(context: Context) {
     val preferences: SharedPreferences = context.getSharedPreferences("automatic_backups", Context.MODE_PRIVATE)
+    val automationEnabled get() = preferences.getBoolean("automation_enabled", false)
     val enabled get() = preferences.getBoolean("enabled", false)
     val treeUri get() = preferences.getString("tree", null)?.let(Uri::parse)
     val retention get() = preferences.getInt("retention", 14).coerceIn(1, 100)
@@ -34,10 +35,11 @@ internal class AutomaticBackupSettings(context: Context) {
         val revision: String,
         val treeUri: Uri?,
         val enabled: Boolean,
+        val automationEnabled: Boolean,
     )
 
     fun snapshot(): Snapshot = synchronized(stateLock) {
-        Snapshot(revision = revision, treeUri = treeUri, enabled = enabled)
+        Snapshot(revision = revision, treeUri = treeUri, enabled = enabled, automationEnabled = automationEnabled)
     }
 
     fun update(change: SharedPreferences.Editor.() -> Unit) {
@@ -60,6 +62,7 @@ internal class AutomaticBackupSettings(context: Context) {
     companion object {
         private const val PERIODIC_WORK = "automatic-launcher-backup"
         private const val MANUAL_WORK = "manual-launcher-backup"
+        private const val AUTOMATION_WORK = "automation-launcher-backup"
         private val scheduleLock = Any()
         private val stateLock = Any()
 
@@ -78,16 +81,16 @@ internal class AutomaticBackupSettings(context: Context) {
             }
         }
 
-        fun backUpNow(context: Context, expectedTree: Uri? = null) {
+        fun backUpNow(context: Context, force: Boolean = true, external: Boolean = false, expectedTree: Uri? = null) {
             synchronized(scheduleLock) {
                 val data = if (expectedTree != null) {
-                    workDataOf("manual" to true, "expected_tree" to expectedTree.toString())
+                    workDataOf("manual" to force, "external" to external, "expected_tree" to expectedTree.toString())
                 } else {
-                    workDataOf("manual" to true)
+                    workDataOf("manual" to force, "external" to external)
                 }
                 WorkManager.getInstance(context).enqueueUniqueWork(
-                    MANUAL_WORK,
-                    ExistingWorkPolicy.REPLACE,
+                    if (external) AUTOMATION_WORK else MANUAL_WORK,
+                    if (external) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE,
                     OneTimeWorkRequestBuilder<AutomaticBackupWorker>().setInputData(data).build(),
                 )
             }
